@@ -11,20 +11,19 @@ using SolidWorks.Interop.sldworks;
 using Map=System.Collections.Generic.Dictionary<string,object>;
 using Feature=SolidWorks.Interop.sldworks.Feature;
 
-static class Bridge {
-    const string Version="1.0.0";
+static partial class Bridge {
+    const string Version="2.0.0";
     static readonly JavaScriptSerializer Json=new JavaScriptSerializer {MaxJsonLength=1048576};
     static readonly Map Signatures=new Map();
     static readonly object[] Tools=Describe();
     static object Prop(string type,string desc){ return new {type,description=desc}; }
     static object Choice(params string[] values){return new {type="string",@enum=values};}
     static object Tool(string name,string description,Map fields,string required,bool read=true){
-        if(name!="sw_connect"){
+        if(name!="sw_connect" && name!="sw_plan" && name!="sw_build"){
             fields["document"]=Prop("string","Exact document identifier returned by sw_connect");
             required=("document "+required).Trim();
         }
-        var schema=new {type="object",properties=fields,additionalProperties=false,
-            required=required.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries)};
+        var schema=Fields(fields,required);
         Signatures[name]=Json.Deserialize<Map>(Json.Serialize(schema));
         return new {name,description,inputSchema=schema,
             annotations=new {readOnlyHint=read,destructiveHint=false,idempotentHint=true,openWorldHint=false}};
@@ -33,6 +32,7 @@ static class Bridge {
         var page=new {type="integer",minimum=0,maximum=1000000,description="Zero-based offset. Follow next until null."};
         var item=Prop("string","Exact instance name from sw_components. Omit for the active part.");
         return new object[]{
+            BuildTool(false), BuildTool(true),
             Tool("sw_connect","连接正在运行的 SOLIDWORKS，返回进程、版本、活动文件和配置。不会启动或保存文件。",new Map(),""),
             Tool("sw_components","列出合拢装配的零件实例，含隐藏件和未解析状态。每页 30 件，next 为空表示已读完。",new Map{{"offset",page}},""),
             Tool("sw_geometry","测量实体在总装坐标系的 XYZ 极值、尺寸和中心，单位 mm。检查实体与曲面数量。",new Map{{"component",item}},""),
@@ -48,19 +48,7 @@ static class Bridge {
     static string Str(Map a,string k){return a.ContainsKey(k)?a[k] as string:null;}
     static void Validate(string name,Map args){
         Require(name!=null && Signatures.ContainsKey(name),"没有这个工具。");
-        var schema=(Map)Signatures[name];var props=(Map)schema["properties"];
-        foreach(string key in (System.Collections.IList)schema["required"]) Require(args.ContainsKey(key),"缺少 "+key);
-        foreach(var kv in args){
-            Require(props.ContainsKey(kv.Key),"不支持的字段 "+kv.Key);
-            var p=(Map)props[kv.Key];var val=kv.Value;var s=val as string;
-            switch(Str(p,"type")){
-                case "string":Require(!String.IsNullOrWhiteSpace(s) && s.Length<=4096,"请输入有效文本 "+kv.Key);
-                    if(p.ContainsKey("enum"))Require(((System.Collections.IList)p["enum"]).Contains(s),"无效选项 "+kv.Key);break;
-                case "integer":Require(val is int && (int)val>=0 && (int)val<=1000000,"分页位置无效");break;
-                case "number":Require(val is int || val is double || val is long || val is decimal,"必须是数值");
-                    Require(Math.Abs(Convert.ToDouble(val))<1e10,"尺寸超出范围");break;
-            }
-        }
+        CheckFields((Map)Signatures[name],args);
         Require(args.ContainsKey("targetStart")==args.ContainsKey("targetEnd"),"请同时给出两端目标。");
     }
     static string Config(ModelDoc2 m){return m.GetType()==3?"":m.ConfigurationManager.ActiveConfiguration.Name;}
@@ -182,10 +170,13 @@ static class Bridge {
     }
     static object Run(string tool,Map p){
         Validate(tool,p);
+        Spec[] specs=tool=="sw_plan" || tool=="sw_build"?Parse(p):null;
+        if(tool=="sw_plan")return Plan(specs);
         SldWorks app;
         try{app=Marshal.GetActiveObject("SldWorks.Application") as SldWorks;}
         catch(COMException){throw new InvalidOperationException("未连接。请在同一 Windows 用户、相同权限级别启动 SOLIDWORKS 并等待加载完成。");}
         Require(app!=null,"SOLIDWORKS 接口不可用。");
+        if(tool=="sw_build")return Build(app,p,specs);
         var m=Current(app);
         if(tool=="sw_connect")return Connect(app,m);
         string key=Str(p,"document");

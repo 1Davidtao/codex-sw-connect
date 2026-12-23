@@ -1,0 +1,13 @@
+{
+  "requestId": "spacers_demo_01",
+  "parts": [
+    {"shape":"box","length":100,"width":60,"height":8,"holes":[
+      {"x":-40,"y":-20,"diameter":6},{"x":-40,"y":20,"diameter":6},
+      {"x":40,"y":-20,"diameter":6},{"x":40,"y":20,"diameter":6}
+    ]},
+    {"shape":"cylinder","diameter":16,"height":10,"x":-20,"y":10,"z":8,"color":"#BB7733",
+     "holes":[{"x":0,"y":0,"diameter":6}]},
+    {"shape":"cylinder","diameter":16,"height":10,"x":20,"y":-10,"z":8,"color":"#BB7733",
+     "holes":[{"x":0,"y":0,"diameter":6}]}
+  ]
+}

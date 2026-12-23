@@ -1,21 +1,22 @@
 {
   "name": "sw-connect",
-  "version": "1.0.0",
-  "description": "Connect to the running SOLIDWORKS desktop, inspect parts, measure geometry and verify assembly positioning.",
+  "version": "2.0.0",
+  "description": "Build editable SOLIDWORKS parts and mated assemblies on the local desktop. Inspect geometry and verify saved results.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "SW Connect",
-    "shortDescription": "连接本机 SOLIDWORKS，读取零件、尺寸和定位偏差",
-    "longDescription": "使用本机 SOLIDWORKS API 检查活动零件与装配。按实体极值复测，区分框端和外伸件。支持标准视图，不保存或修改几何。",
+    "shortDescription": "用自然语言在本机 SOLIDWORKS 建模、装配和测量",
+    "longDescription": "从尺寸生成矩形件、圆柱件和通孔，添加真实配合，保存并重开复测。保留原有模型读取和定位检查功能。",
     "developerName": "Local CAD",
     "category": "Developer Tools",
     "capabilities": [
       "Read",
+      "Write",
       "Interactive"
     ],
     "defaultPrompt": [
-      "连接 SolidWorks，检查当前装配的配置和零件清单。",
+      "在 SolidWorks 建一块 100×60×8 mm 底板，上面居中装一块 60×40×12 mm 垫块，分色并检查干涉。",
       "检查当前装配中盖板与铝框的两端定位尺寸。"
     ]
   }
