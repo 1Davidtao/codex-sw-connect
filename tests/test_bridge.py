@@ -31,7 +31,7 @@ class BridgeTests(unittest.TestCase):
         tools = self.send("tools/list")["tools"]
         self.assertEqual({t["name"] for t in tools}, {
             "sw_connect", "sw_components", "sw_geometry", "sw_dimensions", "sw_position",
-            "sw_view", "sw_plan", "sw_build"})
+            "sw_view", "sw_plan", "sw_build", "sw_dwg", "sw_parameters"})
         for t in tools:
             self.assertEqual(t["annotations"]["readOnlyHint"], t["name"] not in ("sw_view", "sw_build"))
 
@@ -52,6 +52,8 @@ class BridgeTests(unittest.TestCase):
         good = dict(requestId="test", parts=[part])
         cases = [dict(good, requestId="../test"), dict(good, requestId="test\n"),
                  dict(good, path="elsewhere"), dict(good, script="noop"),
+                 dict(good, parts=[dict(shape="dwg", height=4, profileId=2)]),
+                 dict(good, parts=[dict(part, profileId=3)]), dict(good, parts=[dict(part, explodeZ=5)]),
                  dict(good, parts=[]), dict(good, parts=[part] * 17), dict(good, parts=[None])]
         cases.extend(dict(good, parts=[dict(part, **change)]) for change in [
             dict(length=-1), dict(width="20"), dict(height=0), dict(width=3001), dict(diameter=9),

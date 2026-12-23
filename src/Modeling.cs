@@ -72,7 +72,19 @@ static partial class Bridge {
         Require(sk.ActiveSketch!=null,"进入草图失败");
         sk.AddToDB=true;
         try{
-            if(s.round)Circle(doc,0,0,s.length,"OuterDiameter");
+            if(s.edges!=null){
+                foreach(var e in s.edges){
+                    var seg=e.Length==4?sk.CreateLine(e[0]*U,e[1]*U,0,e[2]*U,e[3]*U,0):
+                        sk.Create3PointArc(e[0]*U,e[1]*U,0,e[2]*U,e[3]*U,0,e[4]*U,e[5]*U,0);
+                    Require(seg!=null,"DWG 轮廓段创建失败");
+                }
+                doc.ClearSelection2(true);
+                foreach(SketchSegment seg in (object[])sk.ActiveSketch.GetSketchSegments())
+                    Require(seg.Select4(true,null),"轮廓选择失败");
+                doc.SketchAddConstraints("sgFIXED");
+                doc.ClearSelection2(true);
+            }
+            else if(s.round)Circle(doc,0,0,s.length,"OuterDiameter");
             else Rectangle(doc,s);
             int n=0;
             foreach(var hole in s.holes)Circle(doc,hole.x,hole.y,hole.d,"HoleDiameter"+(++n));
@@ -101,12 +113,14 @@ static partial class Bridge {
         var assembly=(AssemblyDoc)doc;
         var planes=Planes(doc);
         var math=(MathUtility)sw.GetMathUtility();
+        var components=new List<Component2>();
         for(int i=0;i<specs.Length;i++){
             Active(sw,doc);
             var s=specs[i];
             var part=children[i];
             var c=assembly.AddComponent5(part.GetPathName(),0,"",false,"",s.x*U,s.y*U,s.z*U);
             Require(c!=null,"组件插入失败 "+(i+1));
+            components.Add(c);
             if(c.IsFixed()){
                 Require(c.Select4(false,null,false),"无法选择组件");
                 assembly.UnfixComponent();
@@ -135,6 +149,7 @@ static partial class Bridge {
             doc.ClearSelection2(true);
             doc.EditRebuild3();
         }
+        if(specs.Any(s=>s.explodeZ!=0))Explode(doc,specs,components);
         return doc;
     }
 }

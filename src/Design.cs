@@ -16,12 +16,16 @@ static partial class Bridge {
         var offset=new {type="number",minimum=-3000,maximum=3000,description="mm, default 0"};
         var hole=Fields(new Map{{"x",offset},{"y",offset},{"diameter",length}},"x y diameter");
         var part=Fields(new Map{
-            {"shape",Choice("box","cylinder")},{"height",length},{"length",length},{"width",length},{"diameter",length},
+            {"shape",Choice("box","cylinder","dwg")},{"profileId",ProfileIndex()},
+            {"holeIds",new {type="array",items=ProfileIndex(),maxItems=24,description="Explicit DWG circle IDs to cut"}},
+            {"label",new {type="string",pattern=@"^[\p{L}\p{N}_ ()-]{1,40}$",description="Part name for BOM"}},
+            {"role",Choice("physical","reference")},{"explodeZ",offset},{"height",length},{"length",length},{"width",length},{"diameter",length},
             {"x",offset},{"y",offset},{"z",offset},
             {"color",new {type="string",pattern="^#[0-9a-fA-F]{6}$",description="RGB e.g. #3978AC"}},
             {"holes",new {type="array",items=hole,maxItems=24,description="Through holes along Z in local XY, relative to part center"}}
         },"shape height");
         var args=new Map{
+            {"drawing",DrawingSchema(false)},{"exportStep",Choice("yes","no")},
             {"requestId",new {type="string",pattern="^[A-Za-z0-9_-]{1,40}$",description="Unique build ID. Reuse only on retry."}},
             {"parts",new {type="array",minItems=1,maxItems=16,items=part,description="mm. box: length X, width Y. cylinder: diameter. height +Z. x,y,z locate bottom center. First at origin."}}
         };
@@ -75,32 +79,61 @@ static partial class Bridge {
     class Spec {
         public bool round;
         public double length,width,height,x,y,z;
-        public string color;
+        public string color,label,role;
+        public double explodeZ,area;
+        public double[][] edges;
+        public object source;
+        public Map drawing;
         public List<Hole> holes=new List<Hole>();
         public double[] Min{get{return new[]{x-length/2,y-width/2,z};}}
         public double[] Max{get{return new[]{x+length/2,y+width/2,z+height};}}
-        public double Volume{get{return ((round?Math.PI/4:1)*length*width-holes.Sum(h=>Math.PI*h.d*h.d/4))*height;}}
-        public Spec(Map a,int i){
+        public double Volume{get{return (area-holes.Sum(h=>Math.PI*h.d*h.d/4))*height;}}
+        public Spec(Map a,int i,Dictionary<int,Map> profiles,Map summary){
+            label=Str(a,"label")??("P"+(i+1));
+            role=Str(a,"role")??"physical";
+            explodeZ=Num(a,"explodeZ");
+            height=Num(a,"height");
+            var cuts=new List<Map>();
+            if(a.ContainsKey("profileId")){
+                drawing=summary;
+                var p=profiles[(int)a["profileId"]];
+                var size=Values(p["size"]);var center=Values(p["center"]);
+                length=size[0];width=size[1];area=Num(p,"area");
+                Require(length>=0.1 && width>=0.1 && length<=3000 && width<=3000 && area>0,"源轮廓大小无效");
+                round=Str(p,"kind")=="cylinder";
+                if(Str(p,"kind")=="profile")edges=((IList)p["edges"]).Cast<object>().Select(Values).ToArray();
+                source=new {id=p["id"],layer=p["layer"],handle=p["ref"],center,area};
+                if(a.ContainsKey("holeIds"))foreach(int id in (IList)a["holeIds"]){
+                    var hole=profiles[id];
+                    Require(Str(hole,"kind")=="cylinder","选作孔的轮廓必须为圆");
+                    var at=Values(hole["center"]);
+                    cuts.Add(new Map{{"x",at[0]-center[0]},{"y",at[1]-center[1]},{"diameter",Values(hole["size"])[0]}});
+                }
+            }else{
             round=Str(a,"shape")=="cylinder";
-            length=Num(a,round?"diameter":"length");width=round?length:Num(a,"width");height=Num(a,"height");
+            length=Num(a,round?"diameter":"length");width=round?length:Num(a,"width");
+            area=(round?Math.PI/4:1)*length*width;
             Require(round?!a.ContainsKey("width") && !a.ContainsKey("length") && length>0:
                 !a.ContainsKey("diameter") && length>0 && width>0,"box 需 length 和 width，cylinder 需 diameter，不可混用");
+            }
             color=(Str(a,"color")??new[]{"#4679A1","#D99A47","#589D83","#9C789F"}[i%4]).ToUpperInvariant();
             x=Num(a,"x");y=Num(a,"y");z=Num(a,"z");
             Require(i!=0 || (x==0 && y==0 && z==0),"首件底面中心必须在原点");
-            foreach(Map row in a.ContainsKey("holes")?(IList)a["holes"]:new object[0]){
+            if(a.ContainsKey("holes"))cuts.AddRange(((IList)a["holes"]).Cast<Map>());
+            Require(cuts.Count<=24 && (edges==null || cuts.Count==0),"异形轮廓暂不自动切孔，单件最多 24 个孔");
+            foreach(Map row in cuts){
                 var h=new Hole(row);
                 double edge=round?length/2-Distance(h.x,h.y):Math.Min(length/2-Math.Abs(h.x),width/2-Math.Abs(h.y));
-                Require(edge-h.d/2>=0.01 && holes.All(k=>Distance(h.x-k.x,h.y-k.y)-(h.d+k.d)/2>=0.01),
+                Require(h.d>=0.1 && edge-h.d/2>=0.01 && holes.All(k=>Distance(h.x-k.x,h.y-k.y)-(h.d+k.d)/2>=0.01),
                     "孔距边缘或其他孔须留至少 0.01 mm，检查第 "+(i+1)+" 件");
                 holes.Add(h);
             }
         }
-        public string Definition(){return Json.Serialize(new {round,length,width,height,color,holes});}
+        public string Definition(){return Json.Serialize(new {round,length,width,height,color,holes,edges,role});}
     }
-    static Spec[] Parse(Map a){return ((IList)a["parts"]).Cast<Map>().Select((p,i)=>new Spec(p,i)).ToArray();}
     static object Plan(Spec[] parts){
-        return new {unit="mm",nominal=parts.Select(s=>new {min=s.Min,max=s.Max,volumeMm3=R(s.Volume),s.color}).ToArray(),
+        return new {unit="mm",drawing=parts.Select(s=>s.drawing).FirstOrDefault(t=>t!=null),
+                nominal=parts.Select(s=>new {s.label,s.role,s.source,min=s.Min,max=s.Max,volumeMm3=R(s.Volume),s.color,s.explodeZ,s.holes}).ToArray(),
             note="仅参数预检。重开实测和干涉检测在 sw_build 中执行。"};
     }
 }

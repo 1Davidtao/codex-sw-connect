@@ -12,14 +12,14 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 using Feature=SolidWorks.Interop.sldworks.Feature;
 
 static partial class Bridge {
-    const string Version="2.0.0";
+    const string Version="2.1.0";
     static readonly JavaScriptSerializer Json=new JavaScriptSerializer {MaxJsonLength=1048576};
     static readonly Map Signatures=new Map();
     static readonly object[] Tools=Describe();
     static object Prop(string type,string desc){ return new {type,description=desc}; }
     static object Choice(params string[] values){return new {type="string",@enum=values};}
     static object Tool(string name,string description,Map fields,string required,bool read=true){
-        if(name!="sw_connect" && name!="sw_plan" && name!="sw_build"){
+        if(name!="sw_parameters" && name!="sw_dwg" && name!="sw_connect" && name!="sw_plan" && name!="sw_build"){
             fields["document"]=Prop("string","Exact document identifier returned by sw_connect");
             required=("document "+required).Trim();
         }
@@ -32,7 +32,8 @@ static partial class Bridge {
         var page=new {type="integer",minimum=0,maximum=1000000,description="Zero-based offset. Follow next until null."};
         var item=Prop("string","Exact instance name from sw_components. Omit for the active part.");
         return new object[]{
-            BuildTool(false), BuildTool(true),
+            DrawingSchema(true), BuildTool(false), BuildTool(true),
+            Tool("sw_parameters","按历史编号读取 2.1 建模参数。修改后必须换新编号另存。",new Map{{"requestId",new {type="string",pattern="^[A-Za-z0-9_-]{1,40}$"}}},"requestId"),
             Tool("sw_connect","连接正在运行的 SOLIDWORKS，返回进程、版本、活动文件和配置。不会启动或保存文件。",new Map(),""),
             Tool("sw_components","列出合拢装配的零件实例，含隐藏件和未解析状态。每页 30 件，next 为空表示已读完。",new Map{{"offset",page}},""),
             Tool("sw_geometry","测量实体在总装坐标系的 XYZ 极值、尺寸和中心，单位 mm。检查实体与曲面数量。",new Map{{"component",item}},""),
@@ -170,6 +171,8 @@ static partial class Bridge {
     }
     static object Run(string tool,Map p){
         Validate(tool,p);
+        if(tool=="sw_dwg")return ReadDwg(p);
+        if(tool=="sw_parameters")return Parameters(p);
         Spec[] specs=tool=="sw_plan" || tool=="sw_build"?Parse(p):null;
         if(tool=="sw_plan")return Plan(specs);
         SldWorks app;

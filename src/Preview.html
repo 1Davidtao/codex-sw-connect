@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SW Connect · 装配审阅</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;color:#152a3e;background:#f4f6f8}header,footer,section{display:flex;align-items:center;gap:18px}header,footer{padding:14px 24px;background:white;border-bottom:1px solid #dbe1e7;justify-content:space-between}header b{font-size:18px}header span{color:#18665b;font-weight:600}main{display:grid;grid-template-columns:1fr 320px;height:calc(100dvh - 121px)}aside{background:white;padding:22px;overflow:auto;border-left:1px solid #dbe1e7}h2{font-size:17px;margin:0 0 14px}small{display:block;color:#52657a}button{cursor:pointer;font:inherit;color:#1c405d;background:#fff;border:1px solid #ccd6df;padding:5px 12px;border-radius:5px}button:hover{background:#e6f1fa}section{gap:10px;margin-top:10px;border-top:1px solid #e4e8ed;padding-top:12px}section div{flex:1;overflow-wrap:anywhere}input{accent-color:#176c82;cursor:pointer}input[type=range]{width:min(42vw,480px)}i{display:block;width:10px;height:28px;border-radius:2px}article{min-width:0;min-height:0;position:relative}canvas{display:block;touch-action:none;cursor:grab}article small{position:absolute;bottom:14px;left:18px;pointer-events:none}footer{border-top:1px solid #dbe1e7;justify-content:center}output{min-width:44px}
+@media(max-width:740px){main{grid-template-columns:1fr;grid-template-rows:58% 42%}aside{padding:12px}header,footer{padding:12px;gap:8px}header b{font-size:14px}header span{font-size:12px}section{margin-top:6px;padding-top:6px}main{height:calc(100dvh - 116px)}}
+</style>
+<header><b>SW Connect　/　装配审阅</b><span id="status"></span><button id="reset">复位</button></header>
+<main><article id="stage"><small id="tips">拖动旋转 · 滚轮缩放　｜　预览网格仅供观察</small></article>
+<aside><h2>零件与参考件</h2><small>单位 mm · 尺寸为重开实测值</small><div id="items"></div></aside></main>
+<footer><button id="closeView">合拢</button><input id="slider" aria-label="拆分程度" type="range" min="0" max="100" value="0"><output id="percent">0%</output><button id="openView">拆分</button></footer>
+<script>/*THREE_LIBRARY*/</script>
+<script>
+const data=/*MODEL_DATA*/;
+const el=id=>document.getElementById(id),stage=el('stage'),slider=el('slider');
+el('status').textContent=data.parts.length+' 个实例　'+(data.hits==null?'单件':'体积干涉 '+data.hits+' 处');
+const scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,.01,100000);
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true})}
+catch(e){el('tips').textContent='当前浏览器未启用 WebGL，请使用支持 WebGL 的浏览器。';throw e}
+renderer.setClearColor(0xf0f4f7);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+stage.append(renderer.domElement);
+camera.position.z=40000;
+const root=new THREE.Group();scene.add(root);
+scene.add(new THREE.HemisphereLight(0xffffff,0xe1e8ee,1.8));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(-2,4,5);scene.add(sun);
+const parts=data.parts.map((p,index)=>{
+ const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(p.mesh,3));geom.computeVertexNormals();
+ const mesh=new THREE.Mesh(geom,new THREE.MeshStandardMaterial({color:p.color,side:THREE.DoubleSide,roughness:.78,flatShading:true}));
+ mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom,30),new THREE.LineBasicMaterial({color:0x253345,transparent:true,opacity:.43})));
+ mesh.position.set(...p.xyz);root.add(mesh);
+ const row=document.createElement('section'),bar=document.createElement('i'),toggle=document.createElement('input'),label=document.createElement('div'),sub=document.createElement('small'),solo=document.createElement('button');
+ bar.style.background=p.color;toggle.type='checkbox';toggle.checked=true;toggle.setAttribute('aria-label',p.name);
+ label.textContent=p.name+(p.role==='reference'?' · 参考':'');
+ sub.textContent=p.size.map(v=>v.toFixed(3)).join(' × ');label.append(sub);
+ solo.textContent='单看';row.append(toggle,bar,label,solo);el('items').append(row);
+ toggle.onchange=()=>{mesh.visible=toggle.checked;draw()};
+ solo.onclick=()=>{parts.forEach((t,i)=>t.mesh.visible=t.toggle.checked=i===index);draw()};
+ return {mesh,toggle,p};
+});
+let zoom=1,rx=.34,ry=-.57,last=null;
+function draw(){
+ const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+ const f=Number(slider.value)/100;el('percent').textContent=slider.value+'%';
+ root.rotation.set(0,0,0);root.position.set(0,0,0);
+ const box=new THREE.Box3();
+ for(const {mesh,p} of parts){mesh.position.z=p.xyz[2]+f*p.shift;if(mesh.visible)box.expandByObject(mesh)}
+ if(box.isEmpty())box.expandByObject(root);
+ const center=box.getCenter(new THREE.Vector3()),span=box.getSize(new THREE.Vector3()).length();
+ root.rotation.set(rx,ry,0,'YXZ');root.position.copy(center.applyQuaternion(root.quaternion)).negate();
+ const k=Math.max(.001,span)*.55/zoom/Math.min(w,h);
+ Object.assign(camera,{left:-w*k,right:w*k,top:h*k,bottom:-h*k});camera.updateProjectionMatrix();
+ renderer.render(scene,camera);
+}
+slider.oninput=draw;
+el('openView').onclick=()=>{slider.value=100;draw()};
+el('closeView').onclick=()=>{slider.value=0;draw()};
+el('reset').onclick=()=>{rx=.34;ry=-.57;zoom=1;slider.value=0;parts.forEach(t=>t.mesh.visible=t.toggle.checked=true);draw()};
+stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);last=[e.clientX,e.clientY]};
+stage.onpointermove=e=>{if(!last)return;ry+=(e.clientX-last[0])*.009;rx+=(e.clientY-last[1])*.009;last=[e.clientX,e.clientY];draw()};
+stage.onlostpointercapture=()=>last=null;
+stage.onwheel=e=>{e.preventDefault();zoom=Math.min(12,Math.max(.12,zoom*Math.exp(-e.deltaY*.001)));draw()};
+new ResizeObserver(()=>{renderer.setSize(stage.clientWidth,stage.clientHeight);draw()}).observe(stage);
+</script></html>

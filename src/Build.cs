@@ -55,12 +55,12 @@ static partial class Bridge {
         }
     }
     static object BuildLocked(SldWorks sw,Map args,Spec[] specs){
-        string root=Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments),"CodexSW","Builds");
+        string root=Root();
         string id=Str(args,"requestId");
         string folder=Path.Combine(root,"SW_"+id);
         string ticket=Path.Combine(folder,"request.json");
         string receipt=Path.Combine(folder,"result.json");
-        string signature=Json.Serialize(specs);
+        string signature=Json.Serialize(new {specs,exportStep=Str(args,"exportStep")});
         if(Directory.Exists(folder)){
             Require(File.Exists(ticket) && signature==File.ReadAllText(ticket),"编号已占用，请使用新 requestId");
             Require(File.Exists(receipt),"上次未通过检查。先查看 "+folder+"，保留原文件并使用新编号");
@@ -111,7 +111,9 @@ static partial class Bridge {
             var model=sw.OpenDoc6(file,type,1,"",ref e,ref w) as ModelDoc2;
             Require(model!=null && e==0 && w==0 && Same(model.GetPathName(),file),"重开错误 "+e+" 警告 "+w);
             Active(sw,model);
-            var report=Verify(model,specs,paths);
+            var boxes=new Box[specs.Length];
+            int? hits;
+            var report=Verify(model,specs,paths,boxes,out hits);
             model.ShowNamedView2("",7);
             model.ViewZoomtofit2();
             model.GraphicsRedraw2();
@@ -123,7 +125,8 @@ static partial class Bridge {
                 SaveChanges(child,paths[i]);
             }
             SaveChanges(model,file);
-            var result=new {requestId=id,file,folder,reopened=true,dirty=model.GetSaveFlag(),report};
+            var delivery=Deliver(sw,model,file,args,specs,paths,report,boxes,hits);
+            var result=new {requestId=id,file,folder,reopened=true,dirty=model.GetSaveFlag(),report,delivery};
             using(var writer=new StreamWriter(new FileStream(receipt,FileMode.CreateNew,FileAccess.Write)))writer.Write(Json.Serialize(result));
             return result;
         }catch(Exception ex){
@@ -139,7 +142,7 @@ static partial class Bridge {
             Require(code==0,"特征 "+f.Name+" 错误或警告 "+code);
         }
     }
-    static object Verify(ModelDoc2 model,Spec[] specs,string[] paths){
+    static object Verify(ModelDoc2 model,Spec[] specs,string[] paths,Box[] boxes,out int? hits){
         var assembly=model as AssemblyDoc;
         if(assembly!=null)assembly.ResolveAllLightWeightComponents(false);
         model.ForceRebuild3(false);
@@ -147,6 +150,7 @@ static partial class Bridge {
         var remaining=assembly==null?new List<Component2>():Components(model).ToList();
         Require(assembly==null || remaining.Count==specs.Length,"重开后组件数量不符");
         var rows=new List<object>();
+        var ordered=new List<Component2>();
         for(int i=0;i<specs.Length;i++){
             var s=specs[i];
             Component2 c=null;
@@ -155,7 +159,7 @@ static partial class Bridge {
             if(assembly!=null){
                 c=remaining.FirstOrDefault(t=>Same(t.GetPathName(),paths[i]) && Pose(t,s));
                 Require(c!=null && !c.IsSuppressed() && !c.IsHidden(false),"引用或姿态异常，第 "+(i+1)+" 件");
-                remaining.Remove(c);
+                remaining.Remove(c);ordered.Add(c);
                 part=c.GetModelDoc2() as ModelDoc2;
                 Require(part!=null && Same(part.GetPathName(),paths[i]),"组件未解析或路径不一致");
                 mates=(c.GetMates() as object[]??new object[0]).Length;
@@ -164,6 +168,7 @@ static partial class Bridge {
                 CheckFeatures(part);
             }
             var b=Measure(model,c==null?null:c.Name2);
+            boxes[i]=b;
             Require(b.solids==1 && b.sheets==0 && b.bad==0 && Near(b.min,s.Min) && Near(b.max,s.Max),"实体或尺寸复测异常 "+b.name);
             var body=(Body2)Bodies(part,null,0).Single();
             double volume=((double[])body.GetMassProperties(1))[3]*1e9;
@@ -171,9 +176,11 @@ static partial class Bridge {
             var rgb=(double[])part.MaterialPropertyValues;
             string color="#"+String.Concat(rgb.Take(3).Select(v=>((int)Math.Round(v*255)).ToString("X2")));
             Require(color==s.color,"颜色回读异常 "+color);
-            rows.Add(new {path=paths[i],geometry=b.Report(),volumeMm3=R(volume),color,mates,
+            rows.Add(new {s.label,s.role,s.source,definedSketches=SketchCount(part),profileMode=s.edges==null?"driven":"fixed source segments",
+                path=paths[i],geometry=b.Report(),volumeMm3=R(volume),color,mates,
                 fixedBase=c!=null && c.IsFixed(),holes=CheckHoles(body,s)});
         }
+        int explodeSteps=CheckExplosion(model,specs,ordered);
         int? interferences=null;
         if(assembly!=null){
             var manager=assembly.InterferenceDetectionManager;
@@ -185,7 +192,8 @@ static partial class Bridge {
                 Require(interferences>=0 && interferences==(collisions==null?0:collisions.Length),"干涉检测结果不一致");
             }finally{manager.Done();}
         }
-        return new {parts=rows,interferences,coincidenceExcluded=true,
+        hits=interferences;
+        return new {parts=rows,explodeSteps,interferences,coincidenceExcluded=true,
             status=interferences>0?"存在体积干涉，请检查装配":"重开复测通过"};
     }
     static bool Near(double[] a,double[] b){return a.Length==b.Length && a.Zip(b,(x,y)=>Math.Abs(x-y)<0.0001).All(v=>v);}

@@ -1,13 +1,13 @@
 {
   "name": "sw-connect",
-  "version": "2.0.0",
-  "description": "Build editable SOLIDWORKS parts and mated assemblies on the local desktop. Inspect geometry and verify saved results.",
+  "version": "2.1.0",
+  "description": "Inspect DWG drawings and build SOLIDWORKS parts, assemblies, exploded views and verified local delivery packages.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "SW Connect",
-    "shortDescription": "用自然语言在本机 SOLIDWORKS 建模、装配和测量",
-    "longDescription": "从尺寸生成矩形件、圆柱件和通孔，添加真实配合，保存并重开复测。保留原有模型读取和定位检查功能。",
+    "shortDescription": "读取 DWG 并在 SOLIDWORKS 中建模、装配、拆解和复测",
+    "longDescription": "解析 DWG 图层、标注和闭合轮廓，按确认的厚度分件建模。创建基准配合、爆炸视图、离线预览、参数文件与检查表。",
     "developerName": "Local CAD",
     "category": "Developer Tools",
     "capabilities": [
@@ -17,6 +17,7 @@
     ],
     "defaultPrompt": [
       "在 SolidWorks 建一块 100×60×8 mm 底板，上面居中装一块 60×40×12 mm 垫块，分色并检查干涉。",
+      "读取我提供的 DWG，按视图核对尺寸、分件和厚度，生成可拆解的三维装配并检查干涉。",
       "检查当前装配中盖板与铝框的两端定位尺寸。"
     ]
   }

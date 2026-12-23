@@ -1,10 +1,10 @@
 [CmdletBinding()]
-param([string]$InteropPath)
+param([string]$InteropPath,[switch]$SkipDwg)
 $ErrorActionPreference='Stop'
 $codex=(Get-Command codex.exe -ErrorAction Stop).Source
 $base=Join-Path $env:LOCALAPPDATA 'CodexSW\sw-local'
 $target=Join-Path $base 'plugins\sw-connect'
-$version='2.0.0'
+$version='2.1.0'
 $stamp=[Guid]::NewGuid().ToString('N').Substring(0,10)
 $runtime=Join-Path $base "runtime\$version-$stamp"
 $exe=Join-Path $runtime 'Bridge.exe'
@@ -28,10 +28,24 @@ if($LASTEXITCODE){throw 'Could not list marketplaces.'}
 $market=$markets | Where-Object {$_.name -eq 'sw-local'}
 if($market -and $market.root -ne $base){throw 'sw-local already points to another folder.'}
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
-$sources=@('Bridge.cs','Design.cs','Modeling.cs','Build.cs') | ForEach-Object {Join-Path $PSScriptRoot "src\$_"}
+$sources=@('Bridge.cs','Design.cs','Modeling.cs','Build.cs','Drawing.cs','Delivery.cs','Package.cs') | ForEach-Object {Join-Path $PSScriptRoot "src\$_"}
 Copy-Item -LiteralPath $InteropPath -Destination "$runtime\$dll"
-& $csc /nologo /platform:x64 /optimize+ /codepage:65001 /target:exe "/out:$exe" /r:System.Web.Extensions.dll "/r:$runtime\$dll" $sources
+& $csc /nologo /platform:x64 /optimize+ /codepage:65001 /target:exe "/out:$exe" /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/r:$runtime\$dll" $sources
 if($LASTEXITCODE){throw 'C# compilation failed.'}
+Copy-Item -LiteralPath "$PSScriptRoot\src\Preview.html" -Destination $runtime
+if(!$SkipDwg){
+    $node=(Get-Command node.exe -ErrorAction Stop).Source
+    $npm=(Get-Command npm.cmd -ErrorAction Stop).Source
+    if([int]((& $node -p 'process.versions.node').Split('.')[0]) -lt 20){throw 'DWG requires Node.js 20+. Use -SkipDwg for native-only installation.'}
+    $reader=Join-Path $runtime 'dwg'
+    New-Item -ItemType Directory -Path $reader -Force | Out-Null
+    foreach($name in 'package.json','package-lock.json','read.mjs','geometry.mjs'){
+        Copy-Item -LiteralPath "$PSScriptRoot\dwg\$name" -Destination $reader
+    }
+    & $npm ci --prefix $reader --prefer-offline --no-audit --no-fund --ignore-scripts
+    if($LASTEXITCODE){throw 'DWG dependency installation failed. Check npm or use -SkipDwg.'}
+    [IO.File]::WriteAllText("$runtime\node-path.txt",$node,[Text.UTF8Encoding]::new($false))
+}
 if($upgrade){
     $backup=Join-Path $env:LOCALAPPDATA "CodexSW\backup-$stamp"
     New-Item -ItemType Directory -Path $backup | Out-Null
@@ -51,4 +65,4 @@ $installed=(& $codex plugin list -m sw-local --json | ConvertFrom-Json).installe
 if(!($installed | Where-Object {$_.name -eq 'sw-connect' -and $_.enabled -and $_.version -eq $version})){
     throw 'SW Connect version check failed. Check codex plugin list -m sw-local.'
 }
-Write-Output 'SW Connect 2.0.0 installed. Start a new Codex chat and use $sw-connect.'
+Write-Output 'SW Connect 2.1.0 installed. Start a new Codex chat and use $sw-connect.'

@@ -1,0 +1,108 @@
+{
+  "requestId": "spacer_assembly_demo",
+  "exportStep": "yes",
+  "parts": [
+    {
+      "shape": "box",
+      "label": "安装板",
+      "length": 100,
+      "width": 60,
+      "height": 8,
+      "color": "#456988",
+      "holes": [
+        {
+          "x": -40,
+          "y": -20,
+          "diameter": 6
+        },
+        {
+          "x": 40,
+          "y": -20,
+          "diameter": 6
+        },
+        {
+          "x": -40,
+          "y": 20,
+          "diameter": 6
+        },
+        {
+          "x": 40,
+          "y": 20,
+          "diameter": 6
+        }
+      ]
+    },
+    {
+      "label": "隔套 1",
+      "shape": "cylinder",
+      "diameter": 14,
+      "height": 12,
+      "x": -40,
+      "y": -20,
+      "z": 8,
+      "explodeZ": 28,
+      "color": "#DF9949",
+      "holes": [
+        {
+          "x": 0,
+          "y": 0,
+          "diameter": 6
+        }
+      ]
+    },
+    {
+      "label": "隔套 2",
+      "shape": "cylinder",
+      "diameter": 14,
+      "height": 12,
+      "x": 40,
+      "y": -20,
+      "z": 8,
+      "explodeZ": 28,
+      "color": "#DF9949",
+      "holes": [
+        {
+          "x": 0,
+          "y": 0,
+          "diameter": 6
+        }
+      ]
+    },
+    {
+      "label": "隔套 3",
+      "shape": "cylinder",
+      "diameter": 14,
+      "height": 12,
+      "x": -40,
+      "y": 20,
+      "z": 8,
+      "explodeZ": 28,
+      "color": "#DF9949",
+      "holes": [
+        {
+          "x": 0,
+          "y": 0,
+          "diameter": 6
+        }
+      ]
+    },
+    {
+      "label": "隔套 4",
+      "shape": "cylinder",
+      "diameter": 14,
+      "height": 12,
+      "x": 40,
+      "y": 20,
+      "z": 8,
+      "explodeZ": 28,
+      "color": "#DF9949",
+      "holes": [
+        {
+          "x": 0,
+          "y": 0,
+          "diameter": 6
+        }
+      ]
+    }
+  ]
+}
