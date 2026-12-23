@@ -1,0 +1,15 @@
+runtime/
+bin/
+obj/
+*.dll
+*.exe
+*.pdb
+*.zip
+.mcp.json
+*.SLDPRT
+*.SLDASM
+*.SLDDRW
+*.stp
+*.step
+*.dwg
+__pycache__/
